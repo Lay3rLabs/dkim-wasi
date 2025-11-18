@@ -12,7 +12,6 @@ use slog::debug;
 use std::array::TryFromSliceError;
 use std::collections::HashSet;
 use std::sync::Arc;
-use trust_dns_resolver::TokioAsyncResolver;
 
 use mailparse::MailHeaderMap;
 
@@ -117,14 +116,12 @@ fn validate_header(value: &str) -> Result<DKIMHeader, DKIMError> {
     }
 
     // Check that "x=" tag isn't expired
-    if let Some(expiration) = header.get_tag("x") {
-        let mut expiration = chrono::NaiveDateTime::from_timestamp_opt(
-            expiration.parse::<i64>().unwrap_or_default(),
-            0,
-        )
-        .ok_or(DKIMError::SignatureExpired)?;
+    if let Some(expiration_str) = header.get_tag("x") {
+        let mut expiration =
+            chrono::DateTime::from_timestamp(expiration_str.parse::<i64>().unwrap_or_default(), 0)
+                .ok_or(DKIMError::SignatureExpired)?;
         expiration += chrono::Duration::minutes(SIGN_EXPIRATION_DRIFT_MINS);
-        let now = chrono::Utc::now().naive_utc();
+        let now = chrono::Utc::now();
         if now > expiration {
             return Err(DKIMError::SignatureExpired);
         }
@@ -265,15 +262,18 @@ pub async fn verify_email_with_resolver<'a>(
 }
 
 /// Run the DKIM verification on the email
-pub async fn verify_email<'a>(
+#[cfg(feature = "native-resolver")]
+pub async fn verify_email_native<'a>(
     logger: &slog::Logger,
     from_domain: &str,
     email: &'a mailparse::ParsedMail<'a>,
 ) -> Result<DKIMResult, DKIMError> {
-    let resolver = TokioAsyncResolver::tokio_from_system_conf().map_err(|err| {
-        DKIMError::UnknownInternalError(format!("failed to create DNS resolver: {}", err))
-    })?;
-    let resolver = dns::from_tokio_resolver(resolver);
+    let resolver = hickory_resolver::TokioResolver::builder_tokio()
+        .map_err(|err| {
+            DKIMError::UnknownInternalError(format!("failed to create DNS resolver: {}", err))
+        })?
+        .build();
+    let resolver = crate::dns::native::from_tokio_resolver(resolver);
 
     verify_email_with_resolver(logger, from_domain, email, resolver).await
 }
@@ -374,7 +374,7 @@ b=dzdVyOfAKCdLXdJOc9G2q8LoXSlEniSbav+yuU4zGeeruD00lszZ
         let mut now = chrono::Utc::now().naive_utc();
         now -= chrono::Duration::seconds(1);
 
-        let header = format!("v=1; a=rsa-sha256; d=example.net; s=brisbane; i=foo@example.net; h=From:B; bh=hash; b=hash; x={}", now.timestamp());
+        let header = format!("v=1; a=rsa-sha256; d=example.net; s=brisbane; i=foo@example.net; h=From:B; bh=hash; b=hash; x={}", now.and_utc().timestamp());
 
         assert!(validate_header(&header).is_ok());
     }
@@ -384,7 +384,7 @@ b=dzdVyOfAKCdLXdJOc9G2q8LoXSlEniSbav+yuU4zGeeruD00lszZ
         let mut now = chrono::Utc::now().naive_utc();
         now -= chrono::Duration::hours(3);
 
-        let header = format!("v=1; a=rsa-sha256; d=example.net; s=brisbane; i=foo@example.net; h=From:B; bh=hash; b=hash; x={}", now.timestamp());
+        let header = format!("v=1; a=rsa-sha256; d=example.net; s=brisbane; i=foo@example.net; h=From:B; bh=hash; b=hash; x={}", now.and_utc().timestamp());
 
         assert_eq!(
             validate_header(&header).unwrap_err(),
