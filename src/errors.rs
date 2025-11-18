@@ -71,6 +71,12 @@ quick_error! {
         BuilderError(err: &'static str) {
             display("failed to build object: {}", err)
         }
+        SimpleDns(err: String) {
+            display("DNS error: {}", err)
+        }
+        Http(err: String) {
+            display("HTTP error: {}", err)
+        }
     }
 }
 
@@ -94,7 +100,9 @@ impl DKIMError {
             | BodyHashDidNotVerify
             | MalformedBody
             | UnsupportedCanonicalizationType(_)
-            | UnsupportedHashAlgorithm(_) => Status::Permfail,
+            | UnsupportedHashAlgorithm(_)
+            | SimpleDns(_)
+            | Http(_) => Status::Permfail,
             KeyUnavailable(_) | UnknownInternalError(_) => Status::Tempfail,
             BuilderError(_) | FailedToSign(_) => unreachable!(),
         }
