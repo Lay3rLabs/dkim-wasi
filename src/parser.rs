@@ -37,7 +37,8 @@ pub fn tag_list(input: &str) -> IResult<&str, Vec<Tag>> {
             },
         ),
         opt(tag(";")),
-    ).parse(input)
+    )
+    .parse(input)
 }
 
 /// tag-spec  =  [FWS] tag-name [FWS] "=" [FWS] tag-value [FWS]
@@ -79,7 +80,8 @@ fn tag_value(input: &str) -> IResult<&str, String> {
                 acc += item;
                 acc
             },
-        ).parse(input),
+        )
+        .parse(input),
         (input, None) => Ok((input, "".to_string())),
     }
 }
@@ -94,7 +96,8 @@ fn raw_tag_value(input: &str) -> IResult<&str, String> {
                 acc += &(item.0.to_owned() + item.1);
                 acc
             },
-        ).parse(input),
+        )
+        .parse(input),
         (input, None) => Ok((input, "".to_string())),
     }
 }
